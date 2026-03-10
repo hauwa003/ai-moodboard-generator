@@ -1,65 +1,131 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import ImageUploader from "@/components/ImageUploader";
+import ProcessingOverlay from "@/components/ProcessingOverlay";
+import MoodboardResult from "@/components/MoodboardResult";
+import { Moodboard, PaletteColor } from "@/types/moodboard";
+import { extractColors } from "@/lib/colors";
+
+const COLOR_ROLES = [
+  "Primary",
+  "Secondary",
+  "Accent",
+  "Background",
+  "Surface",
+  "Text",
+  "Muted",
+  "Border",
+];
 
 export default function Home() {
+  const [moodboard, setMoodboard] = useState<Moodboard | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleUpload = async (file: File) => {
+    setIsProcessing(true);
+    setError(null);
+    setMoodboard(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("image", file);
+
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Generation failed");
+      }
+
+      const result = await response.json();
+
+      // Extract colors client-side
+      const imageUrl = URL.createObjectURL(file);
+      const colors = await extractColors(imageUrl, 6);
+      URL.revokeObjectURL(imageUrl);
+
+      const palette: PaletteColor[] = colors.map((hex, i) => ({
+        hex,
+        role: COLOR_ROLES[i] || "Accent",
+      }));
+
+      setMoodboard({ ...result, palette });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const reset = () => {
+    setMoodboard(null);
+    setError(null);
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <main className="min-h-screen bg-[#0F0F10]">
+      {isProcessing && <ProcessingOverlay />}
+
+      <div className="max-w-5xl mx-auto px-6 py-16">
+        {/* Header */}
+        <header className="text-center mb-16">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-white/50 mb-6">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            AI-Powered
+          </div>
+          <h1 className="text-5xl sm:text-6xl font-bold text-white tracking-tight">
+            Moodboard
+            <span className="text-white/30"> Generator</span>
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-white/40 text-lg mt-4 max-w-xl mx-auto">
+            Upload a visual reference and get an instant moodboard with colors,
+            typography, and style direction.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+        </header>
+
+        {/* Upload or Result */}
+        {!moodboard ? (
+          <div className="max-w-xl mx-auto space-y-4">
+            <ImageUploader
+              onUpload={handleUpload}
+              isProcessing={isProcessing}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+            {error && (
+              <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-4 text-center">
+                <p className="text-red-400 text-sm">{error}</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <button
+              onClick={reset}
+              className="inline-flex items-center gap-2 text-sm text-white/50 hover:text-white transition-colors"
+            >
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"
+                />
+              </svg>
+              New moodboard
+            </button>
+            <MoodboardResult moodboard={moodboard} />
+          </div>
+        )}
+      </div>
+    </main>
   );
 }
