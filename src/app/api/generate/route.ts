@@ -1,20 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ALLOWED_TYPES, MAX_SIZE, FONT_PAIRINGS } from "@/lib/constants";
 
-const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-const MAX_SIZE = 10 * 1024 * 1024;
+// --- Rate limiter (in-memory, per IP) ---
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT = 5;
+const RATE_WINDOW_MS = 60_000;
 
-// Font pairings pool for suggestions
-const FONT_PAIRINGS = [
-  { heading: "Space Grotesk", body: "Inter", mono: "JetBrains Mono" },
-  { heading: "Playfair Display", body: "Source Sans 3", mono: "Fira Code" },
-  { heading: "Sora", body: "DM Sans", mono: "IBM Plex Mono" },
-  { heading: "Clash Display", body: "General Sans", mono: "Commit Mono" },
-  { heading: "Cabinet Grotesk", body: "Satoshi", mono: "JetBrains Mono" },
-  { heading: "Fraunces", body: "Outfit", mono: "Fira Code" },
-];
+let lastCleanup = Date.now();
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+
+  // Lazy cleanup of stale entries (every 5 minutes)
+  if (now - lastCleanup > 5 * 60_000) {
+    lastCleanup = now;
+    for (const [key, entry] of rateLimitMap) {
+      if (now > entry.resetAt) rateLimitMap.delete(key);
+    }
+  }
+
+  const entry = rateLimitMap.get(ip);
+
+  if (!entry || now > entry.resetAt) {
+    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return false;
+  }
+
+  entry.count++;
+  return entry.count > RATE_LIMIT;
+}
 
 export async function POST(req: NextRequest) {
   try {
+    // Rate limit check
+    const ip =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+    if (isRateLimited(ip)) {
+      return NextResponse.json(
+        { error: "Too many requests. Please wait a minute and try again." },
+        { status: 429 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get("image") as File | null;
 
@@ -47,19 +74,20 @@ export async function POST(req: NextRequest) {
     let inspirations = getDefaultInspirations();
     const typography =
       FONT_PAIRINGS[Math.floor(Math.random() * FONT_PAIRINGS.length)];
+    let notice: string | undefined;
 
     const apiKey = process.env.OPENAI_API_KEY;
 
     if (apiKey) {
       try {
         const aiResult = await analyzeWithAI(base64, file.type, apiKey);
-        styleDescription = aiResult.styleDescription;
+        styleDescription = aiResult.styleDescription || styleDescription;
         if (aiResult.inspirations?.length) {
           inspirations = aiResult.inspirations;
         }
-      } catch {
-        // AI failed — continue with defaults
-        console.error("AI analysis failed, using defaults");
+      } catch (err) {
+        console.error("AI analysis failed, using defaults:", err);
+        notice = "AI analysis unavailable — showing default suggestions.";
       }
     }
 
@@ -70,6 +98,7 @@ export async function POST(req: NextRequest) {
       palette: [], // extracted client-side from the image
       typography,
       inspirations,
+      ...(notice ? { notice } : {}),
     };
 
     return NextResponse.json(moodboard);
@@ -86,21 +115,27 @@ async function analyzeWithAI(
   mimeType: string,
   apiKey: string
 ) {
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "gpt-4o",
-      messages: [
-        {
-          role: "user",
-          content: [
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+
+  try {
+    const response = await fetch(
+      "https://api.openai.com/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "gpt-4o",
+          messages: [
             {
-              type: "text",
-              text: `Analyze this image as a design reference. Return JSON only with this exact structure:
+              role: "user",
+              content: [
+                {
+                  type: "text",
+                  text: `Analyze this image as a design reference. Return JSON only with this exact structure:
 {
   "styleDescription": "A 1-2 sentence description of the visual style, mood, and design direction",
   "inspirations": [
@@ -112,28 +147,46 @@ async function analyzeWithAI(
 }
 Categories should be from: UI Layout, Texture, Photography, Pattern, Typography, Illustration, Motion, Iconography.
 Return ONLY the JSON, no markdown.`,
-            },
-            {
-              type: "image_url",
-              image_url: { url: `data:${mimeType};base64,${base64}` },
+                },
+                {
+                  type: "image_url",
+                  image_url: { url: `data:${mimeType};base64,${base64}` },
+                },
+              ],
             },
           ],
-        },
-      ],
-      max_tokens: 500,
-    }),
-  });
+          max_tokens: 500,
+        }),
+        signal: controller.signal,
+      }
+    );
 
-  const data = await response.json();
-  const content = data.choices?.[0]?.message?.content || "";
-  return JSON.parse(content);
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content || "";
+
+    // Strip markdown code fences if present
+    const cleaned = content.replace(/```json?\s*/g, "").replace(/```\s*/g, "").trim();
+    const parsed = JSON.parse(cleaned);
+
+    // Validate shape
+    if (
+      typeof parsed.styleDescription !== "string" ||
+      !Array.isArray(parsed.inspirations)
+    ) {
+      throw new Error("Invalid AI response shape");
+    }
+
+    return parsed;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function getDefaultInspirations() {
   return [
-    { url: "", category: "UI Layout", alt: "Clean dashboard interface" },
-    { url: "", category: "Typography", alt: "Bold editorial type pairing" },
-    { url: "", category: "Photography", alt: "High contrast lifestyle shot" },
-    { url: "", category: "Pattern", alt: "Geometric abstract pattern" },
+    { category: "UI Layout", alt: "Clean dashboard interface" },
+    { category: "Typography", alt: "Bold editorial type pairing" },
+    { category: "Photography", alt: "High contrast lifestyle shot" },
+    { category: "Pattern", alt: "Geometric abstract pattern" },
   ];
 }

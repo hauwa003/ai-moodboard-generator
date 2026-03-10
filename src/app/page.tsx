@@ -6,26 +6,18 @@ import ProcessingOverlay from "@/components/ProcessingOverlay";
 import MoodboardResult from "@/components/MoodboardResult";
 import { Moodboard, PaletteColor } from "@/types/moodboard";
 import { extractColors } from "@/lib/colors";
-
-const COLOR_ROLES = [
-  "Primary",
-  "Secondary",
-  "Accent",
-  "Background",
-  "Surface",
-  "Text",
-  "Muted",
-  "Border",
-];
+import { COLOR_ROLES } from "@/lib/constants";
 
 export default function Home() {
   const [moodboard, setMoodboard] = useState<Moodboard | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const handleUpload = async (file: File) => {
     setIsProcessing(true);
     setError(null);
+    setNotice(null);
     setMoodboard(null);
 
     try {
@@ -38,8 +30,14 @@ export default function Home() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Generation failed");
+        let message = "Generation failed";
+        try {
+          const data = await response.json();
+          if (typeof data?.error === "string") message = data.error;
+        } catch {
+          // response wasn't JSON
+        }
+        throw new Error(message);
       }
 
       const result = await response.json();
@@ -54,9 +52,16 @@ export default function Home() {
         role: COLOR_ROLES[i] || "Accent",
       }));
 
+      if (result.notice) setNotice(result.notice);
       setMoodboard({ ...result, palette });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Something went wrong.";
+      setError(message);
     } finally {
       setIsProcessing(false);
     }
@@ -65,6 +70,7 @@ export default function Home() {
   const reset = () => {
     setMoodboard(null);
     setError(null);
+    setNotice(null);
   };
 
   return (
@@ -78,7 +84,7 @@ export default function Home() {
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             AI-Powered
           </div>
-          <h1 className="text-5xl sm:text-6xl font-bold text-white tracking-tight">
+          <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-white tracking-tight">
             Moodboard
             <span className="text-white/30"> Generator</span>
           </h1>
@@ -103,6 +109,11 @@ export default function Home() {
           </div>
         ) : (
           <div className="space-y-6">
+            {notice && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-4 py-3 text-center">
+                <p className="text-amber-400 text-sm">{notice}</p>
+              </div>
+            )}
             <button
               onClick={reset}
               className="inline-flex items-center gap-2 text-sm text-white/50 hover:text-white transition-colors"

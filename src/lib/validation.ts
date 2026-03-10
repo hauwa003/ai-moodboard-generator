@@ -1,5 +1,4 @@
-const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-const MAX_SIZE = 10 * 1024 * 1024; // 10MB
+import { ALLOWED_TYPES, MAX_SIZE } from "./constants";
 
 export interface ValidationResult {
   valid: boolean;
