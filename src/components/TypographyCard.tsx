@@ -8,7 +8,7 @@ interface Props {
 
 export default function TypographyCard({ typography }: Props) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 animate-[slideIn_0.5s_ease-out_forwards]" style={{ opacity: 0 }}>
       <h3 className="text-sm font-medium text-white/50 uppercase tracking-wider">
         Typography
       </h3>

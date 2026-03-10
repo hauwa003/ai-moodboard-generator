@@ -31,19 +31,13 @@ export default function ColorPalette({ colors }: Props) {
       <h3 className="text-sm font-medium text-white/50 uppercase tracking-wider">
         Color Palette
       </h3>
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
         {colors.map((hex, i) => (
           <button
             key={i}
             onClick={() => copyColor(hex, i)}
-            className="group relative flex flex-col items-center gap-2 transition-transform duration-200 hover:scale-105"
-            style={
-              {
-                animationDelay: `${i * 100}ms`,
-                animation: "fadeInUp 0.5s ease-out forwards",
-                opacity: 0,
-              } as React.CSSProperties
-            }
+            className="group relative flex flex-col items-center gap-2 transition-transform duration-200 hover:scale-105 animate-[fadeInUp_0.5s_ease-out_forwards]"
+            style={{ animationDelay: `${i * 100}ms`, opacity: 0 }}
           >
             <div
               className="w-full aspect-square rounded-xl shadow-lg ring-1 ring-white/10"

@@ -10,7 +10,7 @@ export interface Typography {
 }
 
 export interface Inspiration {
-  url: string;
+  url?: string;
   category: string;
   alt: string;
 }

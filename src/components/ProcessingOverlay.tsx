@@ -17,13 +17,15 @@ export default function ProcessingOverlay() {
   useEffect(() => {
     const interval = setInterval(() => {
       setStep((s) => (s < STEPS.length - 1 ? s + 1 : s));
-    }, 1500);
+    }, 1000);
     return () => clearInterval(interval);
   }, []);
 
+  const progress = ((step + 1) / STEPS.length) * 100;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="flex flex-col items-center gap-6">
+      <div className="flex flex-col items-center gap-6 px-6 max-w-sm w-full">
         {/* Scanning animation */}
         <div className="relative w-24 h-24">
           <div className="absolute inset-0 rounded-2xl border-2 border-white/20" />
@@ -31,10 +33,19 @@ export default function ProcessingOverlay() {
           <div className="absolute inset-2 rounded-xl bg-white/5 animate-pulse" />
         </div>
 
-        <div className="text-center">
+        <div className="text-center w-full">
           <p className="text-white font-medium text-lg animate-pulse">
             {STEPS[step]}
           </p>
+
+          {/* Progress bar */}
+          <div className="mt-4 w-full h-1 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-white rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+
           <div className="flex gap-1.5 justify-center mt-4">
             {STEPS.map((_, i) => (
               <div
