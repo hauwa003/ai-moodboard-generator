@@ -15,33 +15,63 @@ export default function ExportButton({ targetId }: Props) {
     setError(null);
     try {
       const element = document.getElementById(targetId);
-      if (!element) return;
+      if (!element) {
+        setError("Export target not found.");
+        return;
+      }
 
-      const html2canvas = (await import("html2canvas")).default;
-      const canvas = await html2canvas(element, {
+      // Force animated elements to be visible for capture
+      const styled = element.querySelectorAll<HTMLElement>("[style]");
+      const saved = new Map<HTMLElement, string>();
+      styled.forEach((el) => {
+        const s = el.style;
+        if (s.opacity === "0" || s.animation) {
+          saved.set(el, el.getAttribute("style") || "");
+          s.opacity = "1";
+          s.animation = "none";
+        }
+      });
+
+      const { toPng } = await import("html-to-image");
+      const dataUrl = await toPng(element, {
         backgroundColor: "#0F0F10",
-        scale: 2,
+        pixelRatio: 2,
+      });
+
+      // Restore styles
+      saved.forEach((original, el) => {
+        el.setAttribute("style", original);
       });
 
       if (format === "png") {
         const link = document.createElement("a");
         link.download = "moodboard.png";
-        link.href = canvas.toDataURL("image/png");
+        link.href = dataUrl;
+        document.body.appendChild(link);
         link.click();
+        document.body.removeChild(link);
       } else {
-        const { jsPDF } = await import("jspdf");
-        const imgData = canvas.toDataURL("image/png");
-        const pdf = new jsPDF({
-          orientation: canvas.width > canvas.height ? "landscape" : "portrait",
-          unit: "px",
-          format: [canvas.width, canvas.height],
+        // Decode the PNG to get dimensions for PDF
+        const img = new Image();
+        img.src = dataUrl;
+        await new Promise((resolve) => {
+          img.onload = resolve;
         });
-        pdf.addImage(imgData, "PNG", 0, 0, canvas.width, canvas.height);
+
+        const { jsPDF } = await import("jspdf");
+        const pdf = new jsPDF({
+          orientation: img.width > img.height ? "landscape" : "portrait",
+          unit: "px",
+          format: [img.width, img.height],
+        });
+        pdf.addImage(dataUrl, "PNG", 0, 0, img.width, img.height);
         pdf.save("moodboard.pdf");
       }
     } catch (err) {
       console.error("Export failed:", err);
-      setError("Export failed. Please try again.");
+      setError(
+        `Export failed: ${err instanceof Error ? err.message : "Unknown error."}`
+      );
     } finally {
       setExporting(false);
     }

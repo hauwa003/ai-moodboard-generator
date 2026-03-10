@@ -14,9 +14,11 @@ const PLACEHOLDER_GRADIENTS = [
   "from-amber-500/20 to-yellow-500/20",
 ];
 
-function unsplashUrl(category: string): string {
-  const query = encodeURIComponent(category.toLowerCase());
-  return `https://source.unsplash.com/featured/600x450/?${query}`;
+// Unsplash source was deprecated — use picsum with seed for consistent images
+function inspirationImageUrl(category: string, index: number): string {
+  // Use category + index as a seed so each card gets a unique but stable image
+  const seed = `${category}-${index}`.replace(/\s+/g, "-").toLowerCase();
+  return `https://picsum.photos/seed/${seed}/600/450`;
 }
 
 function InspirationCard({
@@ -28,7 +30,7 @@ function InspirationCard({
 }) {
   const [imgError, setImgError] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
-  const imageUrl = item.url || unsplashUrl(item.category);
+  const imageUrl = item.url || inspirationImageUrl(item.category, index);
 
   return (
     <div
@@ -45,6 +47,7 @@ function InspirationCard({
         <img
           src={imageUrl}
           alt={item.alt}
+          crossOrigin="anonymous"
           onLoad={() => setImgLoaded(true)}
           onError={() => setImgError(true)}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${

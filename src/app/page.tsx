@@ -30,8 +30,14 @@ export default function Home() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Generation failed");
+        let message = "Generation failed";
+        try {
+          const data = await response.json();
+          if (typeof data?.error === "string") message = data.error;
+        } catch {
+          // response wasn't JSON
+        }
+        throw new Error(message);
       }
 
       const result = await response.json();
@@ -48,8 +54,14 @@ export default function Home() {
 
       if (result.notice) setNotice(result.notice);
       setMoodboard({ ...result, palette });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Something went wrong.";
+      setError(message);
     } finally {
       setIsProcessing(false);
     }
